@@ -8,8 +8,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "CellBehaviours.h"
-#include "GameUtils.h"
+#include "src/CellBehaviours.h"
+#include "src/GameUtils.h"
 #include "System.h"
 
 

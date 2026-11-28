@@ -2,7 +2,6 @@
 // Created by Remus on 20/07/2025.
 //
 
-
 #pragma once
 #include <cstdint>
 #include <random>

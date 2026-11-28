@@ -37,8 +37,9 @@ private:
 private:
     WindowSettings windowSettings;
     std::unique_ptr<SystemManager> systemManager;
-    FallingSandsSystem* fallingSandsSystem;
+    FallingSandsSystem* fallingSandsSystem{};
     int32_t reservedUIHeight = 80;
+    int32_t drawSize = 1;
 
     CellType selectedCellType = CellType::Sand;
     // Rendering

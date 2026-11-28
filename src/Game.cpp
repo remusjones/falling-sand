@@ -1,4 +1,4 @@
-﻿//
+//
 // Created by Remus on 19/07/2025.
 //
 
@@ -8,7 +8,7 @@
 #include "rlImGui.h"
 #include "systems/FallingSandsSystem.h"
 
-Game::Game() : cellPixels(), gridTexture(), shader()
+Game::Game() : gridTexture(), shader()
 {
     windowSettings.windowWidth = 800;
     windowSettings.windowHeight = 450;
@@ -24,13 +24,11 @@ void Game::Setup()
     InitWindow(windowSettings.windowWidth, windowSettings.windowHeight, windowSettings.windowTitle.c_str());
 
     rlImGuiSetup(true);
-    ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
     systemManager = std::make_unique<SystemManager>();
 
-    int32_t worldSizeX = windowSettings.windowWidth / 3;
-    int32_t worldSizeY = (windowSettings.windowHeight - reservedUIHeight) / 3;
+    int32_t worldSizeX = windowSettings.windowWidth * 1;
+    int32_t worldSizeY = (windowSettings.windowHeight * 1) - reservedUIHeight;
 
     cellPixels = std::vector<Color>(worldSizeX * worldSizeY);
 
@@ -43,8 +41,7 @@ void Game::Setup()
     };
 
     gridTexture = LoadTextureFromImage(image);
-    shader = LoadShader(0, "resources/shaders/fallingSand_fs.glsl");
-    SetTargetFPS(120);
+    shader = LoadShader(NULL, "resources/shaders/fallingSand_fs.glsl");
     fallingSandsSystem = systemManager->RegisterSystem<FallingSandsSystem>("falling sands", worldSizeX, worldSizeY);
 
     systemManager->Init();
@@ -87,6 +84,9 @@ void Game::DrawUI()
     {
         fallingSandsSystem->Reset();
     }
+    ImGui::SameLine();
+    ImGui::SliderInt("size", &drawSize, 1, 10);
+
 
     DrawSelectableButton("Wall",    CellType::Wall);
     DrawSelectableButton("Sand",    CellType::Sand);
@@ -118,7 +118,7 @@ void Game::Update()
             if (cellX >= 0 && cellX < gridWidth && cellY >= 0 && cellY < gridHeight)
             {
                 int index = cellY * gridWidth + cellX;
-                for (auto idx : GameUtils::GetNeighbouringCells(index, {gridWidth, gridHeight}, 1))
+                for (auto idx : GameUtils::GetNeighbouringCells(index, {gridWidth, gridHeight}, drawSize))
                 {
                     fallingSandsSystem->ModifyCell(idx, selectedCellType);
                 }
@@ -135,7 +135,6 @@ void Game::Update()
         ClearBackground(RAYWHITE);
 
         DrawSim();
-        DrawFPS(0,0);
 
         rlImGuiEnd();
         EndDrawing();

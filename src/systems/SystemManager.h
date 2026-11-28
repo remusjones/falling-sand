@@ -4,10 +4,9 @@
 
 #pragma once
 #include <map>
-
+#include <ranges>
 #include "System.h"
 #include <memory>
-#include <ranges>
 
 class SystemManager
 {
