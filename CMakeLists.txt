@@ -59,13 +59,14 @@ add_executable(${PROJECT_NAME}
         src/Game.h
 
         src/GameUtils.h
-        src/CellBehaviours.h
 
         src/systems/System.h
         src/systems/SystemManager.h
 
         src/systems/FallingSandsSystem.cpp
         src/systems/FallingSandsSystem.h
+        src/types.h
+        src/Cell.h
 
 )
 

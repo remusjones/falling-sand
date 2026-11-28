@@ -22,7 +22,13 @@ public:
 
     void UnregisterSystem(const std::string& systemName)
     {
-        systems.erase(systemName);
+        const auto it = systems.find(systemName);
+
+        if (it != systems.end())
+        {
+            it->second->Shutdown();
+            systems.erase(it);
+        }
     }
 
     template<typename TSystem>

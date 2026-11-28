@@ -8,37 +8,43 @@
 #include <unordered_set>
 #include <vector>
 
-#include "src/CellBehaviours.h"
 #include "src/GameUtils.h"
 #include "System.h"
+#include "src/Cell.h"
 
 
 class FallingSandsSystem : public System
 {
 public:
-    FallingSandsSystem(const std::string_view& name, const int32_t& worldWidth, const int32_t& worldHeight);
+    FallingSandsSystem(const std::string_view& name, const Vector2U& inGridSize);
 
     void Init() override;
+
+    void WakeCell(uint32_t index);
+
     void Update(const float& deltaTime) override;
     void Shutdown() override;
 
     void Reset();
-    void ModifyCell(const int32_t& cellIndex, const CellType& cellType);
+    void ModifyCell(uint32_t cellIndex, CellType cellType);
 
     std::vector<Cell>& GetGrid() { return grid; }
-    [[nodiscard]] int32_t GetWidth() const { return width; }
-    [[nodiscard]] int32_t GetHeight() const { return height; }
 
-    [[nodiscard]] int32_t GetClampedWidth(const int32_t& targetWidth) const;
-    [[nodiscard]] int32_t GetClampedHeight(const int32_t& targetHeight) const;
-
+    [[nodiscard]] uint32_t GetWidth() const { return gridSize.x; }
+    [[nodiscard]] uint32_t GetHeight() const { return gridSize.y; }
 private:
-    int32_t width;
-    int32_t height;
 
     std::vector<Cell> grid;
-    std::vector<Cell> backGrid;
+    Vector2U gridSize;
 
-    std::unordered_set<int32_t> activeCellsIndices;
-    std::unordered_map<CellType, std::unique_ptr<CellBehaviour>> cellBehaviourMap;
+    std::mt19937 fastRng;
+    bool simClockBit : 1 = false;
+
+    std::vector<uint32_t> activeCells;
+    std::vector<uint32_t> newActiveCellsIndices;
+    std::vector<uint32_t> nextActiveCells;
+    std::vector<uint32_t> queuedGeneration;
+    uint32_t currentGeneration = 0;
+    std::array<std::array<Direction, 8>, 128> precomputedDirections;
+    uint32_t rngState = 123456789u;
 };

@@ -4,98 +4,111 @@
 #include "FallingSandsSystem.h"
 #include <algorithm>
 #include <memory>
+#include <random>
 
-FallingSandsSystem::FallingSandsSystem(const std::string_view& name, const int32_t& worldWidth, const int32_t& worldHeight)
-    : System(name), width(worldWidth), height(worldHeight), grid(worldWidth * worldHeight), backGrid(worldWidth * worldHeight)
+FallingSandsSystem::FallingSandsSystem(const std::string_view& name, const Vector2U& inGridSize) : System(name)
 {
-
+    gridSize = inGridSize;
+    grid = std::vector<Cell>(gridSize.y * gridSize.x);
 }
 
 void FallingSandsSystem::Init()
 {
-    cellBehaviourMap[CellType::Null]    = std::make_unique<CellBehaviour>();
-    cellBehaviourMap[CellType::Wall]    = std::make_unique<CellBehaviour>();
-    cellBehaviourMap[CellType::Sand]    = std::make_unique<PowderBehaviour>();
-    cellBehaviourMap[CellType::Water]   = std::make_unique<LiquidBehaviour>();
-    cellBehaviourMap[CellType::Steam]   = std::make_unique<GasBehaviour>();
-    cellBehaviourMap[CellType::Fire]    = std::make_unique<FireBehaviour>();
-    cellBehaviourMap[CellType::Methane] = std::make_unique<MethaneBehaviour>();
+    std::mt19937 rng(std::random_device{}());
+    rngState = rng();
+
+    const size_t totalCells = gridSize.x * gridSize.y;
+    activeCells.reserve(totalCells);
+    nextActiveCells.reserve(totalCells);
+    queuedGeneration.assign(totalCells, 0);
+
+    for (auto& dirArray : precomputedDirections)
+    {
+        const auto& cardinals = CARDINAL_PERMUTATIONS[rng() % 24];
+        const auto& diagonals = DIAGONAL_PERMUTATIONS[rng() % 24];
+
+        if (rng() & 1)
+        {
+            std::ranges::copy(cardinals, dirArray.begin());
+            std::ranges::copy(diagonals, dirArray.begin() + 4);
+        }
+        else
+        {
+            std::ranges::copy(diagonals, dirArray.begin());
+            std::ranges::copy(cardinals, dirArray.begin() + 4);
+        }
+    }
+}
+
+void FallingSandsSystem::WakeCell(const uint32_t index)
+{
+    if (queuedGeneration[index] != currentGeneration)
+    {
+        queuedGeneration[index] = currentGeneration;
+        nextActiveCells.push_back(index);
+    }
 }
 
 void FallingSandsSystem::Update(const float& deltaTime)
 {
-    const Vector2i extents = {width, height};
-    std::unordered_set<int32_t> newActiveCellsIndices(width * height);
+    std::ranges::shuffle(activeCells, fastRng);
+    nextActiveCells.clear();
+    currentGeneration++;
+    simClockBit = !simClockBit;
 
-    backGrid = grid;
-
-    auto trySwapCell = [&](const int32_t& targetIndex, const int32_t& fromIndex)
+    for (const uint32_t& index : activeCells)
     {
-        Cell& cellFrom = backGrid[fromIndex];
-        Cell& cellTo   = backGrid[targetIndex];
+        Cell& cell = grid[index];
 
-        if (!GameUtils::CanDisplace(cellFrom.cellType, cellTo.cellType) || cellTo.cellType == cellFrom.cellType)
-            return false;
-
-        for (int32_t index : GameUtils::GetNeighbouringCells(fromIndex, extents, 1))
+        if (cell.NeedsTick())
         {
-            newActiveCellsIndices.insert(index);
+            cell.Tick(rngState);
+            WakeCell(index);
         }
 
-        const CellType toNewType = cellBehaviourMap[cellFrom.cellType]->Mix(cellFrom.cellType, cellTo.cellType);
-        const CellType fromNewType = cellBehaviourMap[cellTo.cellType]->Mix(cellTo.cellType, cellFrom.cellType);
-
-        std::swap(cellTo, cellFrom);
-
-        if (cellTo.cellType != toNewType)
+        if (cell.lastUpdatedSimClock == simClockBit)
         {
-            cellTo.cellType = toNewType;
-            cellTo.cellLifetime = cellBehaviourMap[toNewType]->GetLifetime();
-            cellTo.cellMaxLifetime = cellTo.cellLifetime;
+            continue;
         }
-        if (cellFrom.cellType != fromNewType)
+
+        DirectionMask cellMovement = cell.GetMovementMask();
+
+        if (static_cast<uint8_t>(cellMovement) != 0)
         {
-            cellFrom.cellType = fromNewType;
-            cellFrom.cellLifetime = cellBehaviourMap[fromNewType]->GetLifetime();
-            cellFrom.cellMaxLifetime = cellTo.cellLifetime;
-        }
-        return true;
-    };
-
-    for (const int32_t& index : activeCellsIndices)
-    {
-        const Cell& cell = grid[index];
-
-        if (cell.cellType == CellType::Null) continue;
-
-
-        if (cell.cellLifetime >= 0)
-        {
-            if (grid[index].cellLifetime == 0)
+            const auto& directions = precomputedDirections[FastRand(rngState) & 127];
+            for (Direction currentDirection : directions)
             {
-                backGrid[index].cellType = CellType::Null;
-            }else
-            {
-                backGrid[index].cellLifetime--;
-            }
-            newActiveCellsIndices.insert(index);
-        }
-        std::vector<Direction> cellMovement = cellBehaviourMap[cell.cellType]->GetMovementDirections();
+                if (!MaskContains(cellMovement, currentDirection))
+                    continue;
 
-        for (Direction currentDirection : cellMovement)
-        {
-            int32_t neighborIdx;
-            if (GameUtils::GetNeighbourIndex(index, currentDirection, extents, neighborIdx))
-            {
-                if (trySwapCell(neighborIdx, index)){ break; }
+                uint32_t neighborIdx;
+                if (GameUtils::GetNeighbourIndex(index, currentDirection, gridSize, neighborIdx))
+                {
+                    Cell& cellFrom = grid[index];
+                    Cell& cellTo   = grid[neighborIdx];
+
+                    if (CanDisplace(cellFrom.cellType, cellTo.cellType))
+                    {
+                        cellFrom.Mix(cellTo);
+                        cellFrom.lastUpdatedSimClock = simClockBit;
+                        std::swap(cellFrom, cellTo);
+
+                        WakeCell(neighborIdx);
+                        GameUtils::ForEachNeighbour<2>(neighborIdx, gridSize, [&](uint32_t wakeIdx)
+                        {
+                            WakeCell(wakeIdx);
+                        });
+
+                        break;
+                    }
+                }
             }
         }
 
 
     }
 
-    std::swap(backGrid, grid);
-    activeCellsIndices = std::move(newActiveCellsIndices);
+    std::swap(activeCells, nextActiveCells);
 }
 
 void FallingSandsSystem::Shutdown()
@@ -104,26 +117,13 @@ void FallingSandsSystem::Shutdown()
 
 void FallingSandsSystem::Reset()
 {
-    grid = std::vector<Cell>(width * height);
-    backGrid = std::vector<Cell>(width * height);
+    grid = std::vector<Cell>(GetWidth() * GetHeight());
 }
 
-void FallingSandsSystem::ModifyCell(const int32_t& cellIndex, const CellType& cellType)
+void FallingSandsSystem::ModifyCell(const uint32_t cellIndex, const CellType cellType)
 {
-    grid[cellIndex].cellType = cellType;
-    grid[cellIndex].cellLifetime = cellBehaviourMap[cellType]->GetLifetime();
-    grid[cellIndex].cellMaxLifetime = grid[cellIndex].cellLifetime;
-
-
-    activeCellsIndices.insert(cellIndex);
-}
-
-int32_t FallingSandsSystem::GetClampedWidth(const int32_t& targetWidth) const
-{
-    return std::clamp<int32_t>(targetWidth, 0, width - 1);
-}
-
-int32_t FallingSandsSystem::GetClampedHeight(const int32_t& targetHeight) const
-{
-    return std::clamp<int32_t>(targetHeight, 0, height - 1);
+    Cell& cell = grid[cellIndex];
+    cell.Reset(cellType);
+    cell.lastUpdatedSimClock = simClockBit;
+    activeCells.push_back(cellIndex);
 }

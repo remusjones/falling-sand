@@ -42,7 +42,7 @@ void Game::Setup()
 
     gridTexture = LoadTextureFromImage(image);
     shader = LoadShader(NULL, "resources/shaders/fallingSand_fs.glsl");
-    fallingSandsSystem = systemManager->RegisterSystem<FallingSandsSystem>("falling sands", worldSizeX, worldSizeY);
+    fallingSandsSystem = systemManager->RegisterSystem<FallingSandsSystem>("falling sands", Vector2U { static_cast<uint32_t>(worldSizeX), static_cast<uint32_t>(worldSizeY) });
 
     systemManager->Init();
 }
@@ -84,9 +84,9 @@ void Game::DrawUI()
     {
         fallingSandsSystem->Reset();
     }
-    ImGui::SameLine();
-    ImGui::SliderInt("size", &drawSize, 1, 10);
 
+    ImGui::SameLine();
+    ImGui::SliderInt("size", &drawSize, 1, 100);
 
     DrawSelectableButton("Wall",    CellType::Wall);
     DrawSelectableButton("Sand",    CellType::Sand);
@@ -94,7 +94,7 @@ void Game::DrawUI()
     DrawSelectableButton("Fire",    CellType::Fire);
     DrawSelectableButton("Steam",   CellType::Steam);
     DrawSelectableButton("Methane", CellType::Methane);
-
+    DrawSelectableButton("Smoke", CellType::Smoke);
 
 
     ImGui::NewLine();
@@ -102,39 +102,50 @@ void Game::DrawUI()
 }
 void Game::Update()
 {
+    constexpr float c_fixed_time = 60.0f;
+    constexpr float c_fixed_delta_time = 1.0f / c_fixed_time;
+    constexpr float c_max_frame_time = 0.25f;
+    float accumulator = 0.0f;
+
     while (!WindowShouldClose())
     {
+        float frameTime = std::min(GetFrameTime(), c_max_frame_time);
+        accumulator += frameTime;
+
         const Vector2 mousePos = GetMousePosition();
         if (IsMouseButtonDown(MOUSE_BUTTON_LEFT))
         {
-            const int gridWidth = fallingSandsSystem->GetWidth();
-            const int gridHeight = fallingSandsSystem->GetHeight();
-            float cellWidth = static_cast<float>(windowSettings.windowWidth) / static_cast<float>(gridWidth);
-            float cellHeight = static_cast<float>(windowSettings.windowHeight - reservedUIHeight) / static_cast<float>(gridHeight);
+            float cellWidth = static_cast<float>(windowSettings.windowWidth) / static_cast<float>(fallingSandsSystem->GetWidth());
+            float cellHeight = static_cast<float>(windowSettings.windowHeight - reservedUIHeight) / static_cast<float>(fallingSandsSystem->GetHeight());
 
             int cellX = static_cast<int>(mousePos.x / cellWidth);
             int cellY = static_cast<int>(mousePos.y / cellHeight);
 
-            if (cellX >= 0 && cellX < gridWidth && cellY >= 0 && cellY < gridHeight)
+            if (cellX >= 0 && cellX < fallingSandsSystem->GetWidth() && cellY >= 0 && cellY < fallingSandsSystem->GetHeight())
             {
-                int index = cellY * gridWidth + cellX;
-                for (auto idx : GameUtils::GetNeighbouringCells(index, {gridWidth, gridHeight}, drawSize))
+                const Vector2U extents{ fallingSandsSystem->GetWidth(), fallingSandsSystem->GetHeight() };
+                const uint32_t index = cellY * extents.x + cellX;
+
+                for (uint32_t idx : GameUtils::GetNeighbouringCells(index, extents, drawSize))
                 {
                     fallingSandsSystem->ModifyCell(idx, selectedCellType);
                 }
                 fallingSandsSystem->ModifyCell(index, selectedCellType);
             }
         }
-
-        systemManager->Update(GetFrameTime());
+        while (accumulator >= c_fixed_delta_time)
+        {
+            systemManager->Update(c_fixed_delta_time);
+            accumulator -= c_fixed_delta_time;
+        }
 
         BeginDrawing();
         rlImGuiBegin();
 
-        DrawUI();
         ClearBackground(RAYWHITE);
 
         DrawSim();
+        DrawUI();
 
         rlImGuiEnd();
         EndDrawing();
@@ -153,16 +164,18 @@ void Game::DrawSim()
 {
     BeginShaderMode(shader);
 
-    const int width = fallingSandsSystem->GetWidth();
-    const int height = fallingSandsSystem->GetHeight();
-    const std::vector<Cell>& grid = fallingSandsSystem->GetGrid();
+    const uint32_t width = fallingSandsSystem->GetWidth();
+    const uint32_t height = fallingSandsSystem->GetHeight();
+    std::vector<Cell>& grid = fallingSandsSystem->GetGrid();
 
     if (cellPixels.size() != width * height)
+    {
         cellPixels.resize(width * height);
+    }
 
     for (int i = 0; i < width * height; ++i)
     {
-        cellPixels[i] = GameUtils::GetCellTypeColor(grid[i]);
+        cellPixels[i] = GetCellTypeColor(grid[i]);
     }
 
     UpdateTexture(gridTexture, cellPixels.data());
